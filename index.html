@@ -1644,6 +1644,26 @@ function forgetLearnedMappings(){
 function saveLearned(){
   try{ localStorage.setItem('vcb4_links',JSON.stringify(skuLinks)); }catch{}
   if(window.Cloud?.ws){clearTimeout(saveLearned._t);saveLearned._t=setTimeout(()=>Cloud.pushSkuMapping(),700);}
+  pushLinksToCart();
+}
+// ── ส่งความจำการจับคู่ (เฉพาะ key รหัส 1688 "p:…") ไปให้ปุ่ม "🛒 ตะกร้า VCANBuy" ของแอป analytics ใช้
+//    เก็บที่ config/vcbLinks ของ Firebase แอป analytics → หน้าตะกร้า vcanbuy.com จับคู่สินค้าร้านให้เอง
+const ANALYTICS_RTDB='https://lamsang-analytics-default-rtdb.asia-southeast1.firebasedatabase.app';
+function pushLinksToCart(){
+  clearTimeout(pushLinksToCart._t);
+  pushLinksToCart._t=setTimeout(async()=>{
+    const fkey=k=>encodeURIComponent(k).replace(/\./g,'%2E');
+    const bySku=new Map(skuVariants.filter(v=>v.sku).map(v=>[v.sku,v]));
+    const links={};
+    for(const [k,v] of Object.entries(skuLinks)){
+      if(!k.startsWith('p:')||!v?.sku) continue;
+      const sv=bySku.get(v.sku);
+      links[fkey(k.slice(2))]={sku:v.sku,name:sv?`${sv.shortName||[sv.code,sv.name].filter(Boolean).join(' ')} · ${sv.color||''}`:''};
+    }
+    if(!Object.keys(links).length) return;   // ยังไม่ได้โหลดความจำ — อย่าทับของเดิมด้วยค่าว่าง
+    try{ await fetch(`${ANALYTICS_RTDB}/config/vcbLinks.json`,{method:'PUT',body:JSON.stringify({at:Date.now(),links})}); }
+    catch(e){ console.warn('pushLinksToCart failed',e); }
+  },1500);
 }
 // หา item จาก key ที่ UI ส่งมา
 function findItemByKey(orderId,idx){
@@ -3697,6 +3717,7 @@ const Cloud = {
         try{ localStorage.setItem('vcb3_learn',JSON.stringify(learnedMap)); }catch{}
       }
       Hub.apply();       // รายการสินค้าจาก Hub เป็นตัวจริง — ทับชื่อ/ชื่อย่อ/สีที่มาจาก cloud เก่า
+      pushLinksToCart(); // ให้ตะกร้า VCANBuy ได้ความจำล่าสุดทุกครั้งที่เปิดแอป
     }
   },
   async pushSkuMapping(){
