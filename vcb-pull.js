@@ -64,12 +64,29 @@
     document.body.appendChild(frame);
     await new Promise((res,rej)=>{ frame.onload=res; setTimeout(()=>rej(new Error('โหลดหน้าพัสดุไม่สำเร็จ')),30000); });
     const doc=frame.contentDocument;
-    const tab=doc.querySelector('a[href="#menu3"]');
-    if(!tab) throw new Error('ไม่พบแท็บ "กล่องชำระเงินแล้ว" — ล็อกอิน Vcanbuy แล้วหรือยัง?');
-    tab.click();
-    await waitBills('');
+    if(!doc.querySelector('a[href="#menu3"]')||!pane()) throw new Error('ไม่พบแท็บ "กล่องชำระเงินแล้ว" — ล็อกอิน Vcanbuy แล้วหรือยัง?');
+    // แสดงแท็บเอง — innerText ของแท็บที่ซ่อนอยู่ไม่ขึ้นบรรทัด ทำให้อ่านบิลไม่ออก
+    doc.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active','in'));
+    pane().classList.add('active','in');
+    await openPage(1,'');
   }
   const pane=()=>frame.contentDocument.querySelector('#menu3');
+  // เรียก viewpaid(หน้า) ของเว็บตรง ๆ — คลิกแท็บทันทีที่หน้าโหลดเสร็จ บางครั้งเว็บยังไม่พร้อมรับคลิก
+  // เลยไม่ยิงคำขอ แล้วข้อความ "ไม่พบข้อมูล" ที่ค้างอยู่ก่อนโหลดถูกอ่านเป็น 0 บิล (26 ธ.ค. 2569)
+  async function openPage(n,prevFirst){
+    const w=frame.contentWindow;
+    if(typeof w.viewpaid==='function'){
+      pane().innerHTML='';
+      w.viewpaid(n);
+    }else{
+      const a=n===1?w.document.querySelector('a[href="#menu3"]')
+        :[...pane().querySelectorAll('a')].find(x=>x.textContent.trim()===String(n));
+      if(n===1) await sleep(1500);   // รอเว็บผูกคลิกให้เสร็จก่อน
+      if(n===1) pane().innerHTML='';
+      a?.click();
+    }
+    await waitBills(prevFirst);
+  }
   async function waitBills(prevFirst){
     for(let i=0;i<60;i++){
       await sleep(500);
@@ -115,8 +132,7 @@
     const next=[...pane().querySelectorAll('a')].find(a=>a.textContent.trim()===String(page+1));
     if(!next) return false;
     const prevFirst=(pane().innerText.match(/TOUT[A-Z0-9]+/)||[])[0]||'';
-    next.click();
-    await waitBills(prevFirst);
+    await openPage(page+1,prevFirst);
     page++;
     readBills();
     return true;
